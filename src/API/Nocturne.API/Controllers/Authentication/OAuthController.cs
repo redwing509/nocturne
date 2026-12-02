@@ -4,8 +4,10 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 using Nocturne.API.Extensions;
 using Nocturne.API.Models.OAuth;
+using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Docs;
 using Nocturne.API.Services.Identity;
@@ -64,6 +66,7 @@ public class OAuthController : ControllerBase
     private readonly IJwtService _jwtService;
     private readonly IOAuthTokenRevocationCache _revocationCache;
     private readonly ILogger<OAuthController> _logger;
+    private readonly BaseDomainOptions _baseDomain;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OAuthController"/> class.
@@ -76,7 +79,8 @@ public class OAuthController : ControllerBase
         ISubjectService subjectService,
         IJwtService jwtService,
         IOAuthTokenRevocationCache revocationCache,
-        ILogger<OAuthController> logger
+        ILogger<OAuthController> logger,
+        IOptions<BaseDomainOptions> baseDomainOptions
     )
     {
         _clientService = clientService;
@@ -87,6 +91,7 @@ public class OAuthController : ControllerBase
         _jwtService = jwtService;
         _revocationCache = revocationCache;
         _logger = logger;
+        _baseDomain = baseDomainOptions.Value;
     }
 
     /// <summary>
@@ -490,12 +495,7 @@ public class OAuthController : ControllerBase
         // Create device code pair
         var result = await _deviceCodeService.CreateDeviceCodeAsync(client_id, normalizedScopes);
 
-        // Build verification URI - points to frontend device approval page
-        // The frontend runs on a different port, so we use the Origin header if available
-        // or fall back to the current request with the frontend path
-        var baseUrl = Request.Headers.Origin.FirstOrDefault()
-            ?? $"{Request.PublicScheme()}://{Request.Host}";
-        var verificationUri = $"{baseUrl}/oauth/device";
+        var verificationUri = $"{HttpContext.GetSiteOrigin(_baseDomain)}/oauth/device";
         var verificationUriComplete = $"{verificationUri}?user_code={Uri.EscapeDataString(result.UserCode)}";
 
         _logger.LogInformation(
